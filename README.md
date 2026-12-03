@@ -66,6 +66,15 @@ Then re-run `python ingest.py`. The pipeline treats every file in `data/` as cor
 
 Run it yourself: `python eval.py`. The one miss (보험증권 교부 시점) reflects clause-overlap in the sample chunking — a real 약관 corpus with finer chunking should push hit@1 higher.
 
+**Optional rerank stage:** `python eval.py --rerank --topn 10` retrieves a wider
+candidate pool then reorders it with a cross-encoder
+(`nvidia/Nemotron-3.5-Rerank-1B-BF16`). On this corpus it moves hit@1 from 80% to
+100% on the committed index and from 60% to 70% on a deliberately densified
+index, with no regressions and no change to hit@3 (a reranker reorders; it
+cannot add recall). Full method, per-question flips and caveats:
+[`docs/RERANK-EVAL.md`](docs/RERANK-EVAL.md). `rerank.py` is optional — the
+default pipeline stays ONNX-only.
+
 **CI gate:** the eval runs on every push/PR with thresholds enforced (`python eval.py --min-hit1 0.8 --min-hit3 0.95`) — retrieval quality can't drift silently. `fastembed` is pinned to the 0.8.x family because ≥0.8 changed pooling (mean vs CLS); eval numbers are verified on 0.8.x.
 
 ## Deployment (Railway)
