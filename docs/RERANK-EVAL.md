@@ -4,7 +4,7 @@
 **Model:** `nvidia/Nemotron-3.5-Rerank-1B-BF16` (1.55B vision-language cross-encoder, text-only path)
 **Question set:** the repo's 20 Korean questions, unchanged.
 
-The only variable is the reordering stage:
+Within each index, the only variable is the reordering stage:
 
 - **embed only** — cosine top-3 of the index.
 - **embed + rerank** — cosine top-10, cross-encoder scores each (query, passage) pair, keep top-3.
@@ -23,11 +23,11 @@ Per-question flips at hit@1 (no regressions in either arm):
 - committed: 제2조, 제4조, 제6조, 제7조 moved to rank 1.
 - dense: 제4조, 제5조 moved to rank 1.
 
-Raw results: `docs/rerank-eval/*.json` (per-query hit flags included).
+[Raw results](rerank-eval) include hit flags for each question.
 
-## Reading it honestly
+## Interpreting the result
 
-- **A reranker reorders; it cannot add recall.** In the dense arm hit@3 was
+- **Reranking can change the top three, but cannot recover a passage missing from the shortlist.** In the dense arm hit@3 was
   already 100%, so +10 points there means "the right clause reached rank 1",
   not "we found something new". If the candidate pool misses a passage, no
   cross-encoder saves it.
@@ -37,30 +37,25 @@ Raw results: `docs/rerank-eval/*.json` (per-query hit flags included).
 - **The committed 100% is saturation, not a production promise.** Seven
   candidates for twenty questions means the reranker sees the entire corpus.
   The dense run is the more honest read of the effect.
-- **Cost is real.** 1.55B params, a 3.1 GB bf16 checkpoint, and torch +
+- **Compute cost.** 1.55B params, a 3.1 GB bf16 checkpoint, and torch +
   transformers in a stack that was ONNX-only. On the L4 the scoring pass for
   200 pairs took ~2 s; the ~40 s arm time is dominated by query embedding.
-- The tweet's second claim ("cuts token usage") is downstream of this
-  measurement: better ordering lets a smaller top-k reach context. This run
-  measures the ordering half only.
+- The experiment measured ordering. It did not measure answer quality or downstream token use.
 
 ## Reproduce
 
-```bash
-# Colab L4 (or any CUDA GPU)
-pip install fastembed pypdf
-python -c "from rerank import Reranker; print(Reranker().score('보험금 지급 사유', ['보험금은 약관에 정한 사유로 지급한다.','날씨가 맑다.']))"
+Use a separate environment with the dependencies in [`requirements.txt`](../requirements.txt), PyTorch and Transformers. The recorded runs used the versions above. The optional reranker loads external model code; review it and use a disposable environment without credentials. Run these commands from the repository root.
 
-# committed index
-python eval.py --k 3 --topn 10 --json /tmp/embed.json
-python eval.py --k 3 --topn 10 --rerank --json /tmp/rerank.json
+```sh
+# Default index
+python ingest.py
+python eval.py --k 3 --topn 10
+python eval.py --k 3 --topn 10 --rerank
 
-# dense index (harder retrieval, more candidates)
-INDEX_DIR=/tmp/index_dense python scripts/dense_index.py --size 160 --overlap 40
-INDEX_DIR=/tmp/index_dense python eval.py --k 3 --topn 10 --json /tmp/d-embed.json
-INDEX_DIR=/tmp/index_dense python eval.py --k 3 --topn 10 --rerank --json /tmp/d-rerank.json
+# Shorter passages in a separate index
+INDEX_DIR=index/dense python -m scripts.dense_index --size 160 --overlap 40
+INDEX_DIR=index/dense python eval.py --k 3 --topn 10
+INDEX_DIR=index/dense python eval.py --k 3 --topn 10 --rerank
 ```
 
-Drivers used for this run: `scripts/colab_rerank_eval.py` (committed index) and
-`scripts/colab_dense_eval.py` (dense index), both journaled one JSON line per
-step so a restart is cheap.
+The original Colab drivers are [the default-index run](../scripts/colab_rerank_eval.py) and [the dense-index run](../scripts/colab_dense_eval.py). The labels “committed” and “dense” in the results refer to the index configurations, not a requirement to commit local index files.
